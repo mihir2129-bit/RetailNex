@@ -2,6 +2,7 @@
 import streamlit as st
 import pandas as pd
 import sqlite3
+from auth import login, logout, employees
 
 from pathlib import Path
 from datetime import datetime
@@ -31,8 +32,10 @@ st.set_page_config(
 # ==========================================
 
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "grocery.db"
-IMAGE_DIR = BASE_DIR / "images"
+role, username = login(BASE_DIR)
+DATA_DIR = Path(st.session_state.demo_dir.name) if role == "Guest" else BASE_DIR
+DB_PATH = DATA_DIR / "grocery.db"
+IMAGE_DIR = DATA_DIR / "images"
 
 IMAGE_DIR.mkdir(exist_ok=True)
 
@@ -258,6 +261,7 @@ def create_database():
 
         for column, datatype in [
 
+            ("operator", "TEXT"),
             ("mobile", "TEXT"),
             ("payment", "TEXT"),
             ("subtotal", "REAL"),
@@ -327,6 +331,10 @@ def get_products():
 
 def get_bills():
 
+    if role == "Staff":
+        with connect_db() as conn:
+            return pd.read_sql_query("SELECT id AS ID, invoice_number AS Invoice, customer_name AS Customer, date_time AS 'Date & Time', payment AS Payment, subtotal AS Subtotal, discount AS Discount, gst AS GST, total_amount AS 'Total Amount' FROM bills WHERE operator=? ORDER BY id DESC", conn, params=(username,))
+
     with connect_db() as conn:
 
         return pd.read_sql_query("""
@@ -348,6 +356,10 @@ def get_bills():
 
 
 def get_bill_items(invoice):
+
+    if role == "Staff":
+        with connect_db() as conn:
+            return pd.read_sql_query("SELECT product_name AS Product, brand AS Brand, quantity AS Quantity, price AS 'Selling Price', total AS Total, discount AS Discount FROM bill_items WHERE invoice_number=? AND EXISTS (SELECT 1 FROM bills WHERE invoice_number=? AND operator=?)", conn, params=(invoice, invoice, username))
 
     with connect_db() as conn:
 
@@ -401,6 +413,8 @@ def get_profit_report():
 
 def save_image(upload):
 
+    if role not in ("Admin", "Guest"):
+        raise PermissionError("Access denied")
     if upload is None:
         return ""
 
@@ -421,6 +435,8 @@ def add_product(
     stock, emoji, image
 ):
 
+    if role not in ("Admin", "Guest"):
+        raise PermissionError("Access denied")
     with connect_db() as conn:
 
         conn.execute("""
@@ -455,6 +471,8 @@ def update_product(
     purchase_price, price, image
 ):
 
+    if role not in ("Admin", "Guest"):
+        raise PermissionError("Access denied")
     with connect_db() as conn:
 
         conn.execute("""
@@ -475,6 +493,8 @@ def update_product(
 
 def restock_product(pid, quantity):
 
+    if role not in ("Admin", "Guest"):
+        raise PermissionError("Access denied")
     with connect_db() as conn:
 
         conn.execute("BEGIN IMMEDIATE")
@@ -547,6 +567,7 @@ def save_bill(bill):
             bill["cost"],
             bill["profit"]
         ))
+        conn.execute("UPDATE bills SET operator=? WHERE invoice_number=?", (username, bill["number"]))
 
         for item in bill["items"]:
 
@@ -1225,7 +1246,10 @@ with a:
 with b:
 
     st.caption(current_time())
-    st.write("👤 Store Manager")
+    st.write(f"👤 {role} | {username}")
+    st.button("Logout", on_click=logout)
+    if role == "Guest":
+        st.caption("Isolated demo data")
 
 st.divider()
 
@@ -1243,6 +1267,13 @@ navigation = [
     ("🧾 Transactions", "Transactions"),
     ("📋 Products", "Products")
 ]
+
+if role == "Staff":
+    navigation = [entry for entry in navigation if entry[1] in ("Checkout", "Transactions", "Products")]
+elif role == "Admin":
+    navigation.append(("👥 Employees", "Employees"))
+if st.session_state.rn_page not in [page for _, page in navigation]:
+    st.session_state.rn_page = "Checkout"
 
 columns = st.columns(len(navigation))
 
@@ -3070,12 +3101,8 @@ elif st.session_state.rn_page == "Products":
         product_df["category"].nunique()
     )
 
-    st.button(
-        "➕ Add or Edit Products",
-        on_click=change_page,
-        args=("Inventory",),
-        type="primary"
-    )
+    if role != "Staff":
+        st.button("➕ Add or Edit Products", on_click=change_page, args=("Inventory",), type="primary")
 
     a, b, c = st.columns(3)
 
@@ -3155,6 +3182,8 @@ elif st.session_state.rn_page == "Products":
         "Unit Profit Before Discount"
     ]
 
+    if role == "Staff":
+        df = df.drop(columns=["Purchase Price", "Unit Profit Before Discount"])
     st.dataframe(
         df,
         hide_index=True,
@@ -3170,8 +3199,11 @@ elif st.session_state.rn_page == "Products":
 
 
 # ==========================================
-# FOOTER
+ # FOOTER
 # ==========================================
+
+if st.session_state.rn_page == "Employees" and role == "Admin":
+    employees(BASE_DIR)
 
 st.divider()
 
