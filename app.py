@@ -23,7 +23,7 @@ st.set_page_config(
     page_title="RetailNex",
     page_icon="🛍️",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="expanded"
 )
 
 
@@ -32,10 +32,12 @@ st.set_page_config(
 # ==========================================
 
 BASE_DIR = Path(__file__).resolve().parent
+st.markdown("<style>" + (BASE_DIR / "style.css").read_text(encoding="utf-8") + "</style>", unsafe_allow_html=True)
 role, username = login(BASE_DIR)
 DATA_DIR = Path(st.session_state.demo_dir.name) if role == "Guest" else BASE_DIR
 DB_PATH = DATA_DIR / "grocery.db"
 IMAGE_DIR = DATA_DIR / "images"
+DEFAULT_IMAGE_DIR = BASE_DIR / "images"
 
 IMAGE_DIR.mkdir(exist_ok=True)
 
@@ -644,172 +646,7 @@ def save_bill(bill):
 # PREMIUM DARK DESIGN
 # ==========================================
 
-st.markdown("""
-<style>
 
-.stApp {
-    background: #0b0c10;
-    color: white;
-}
-
-[data-testid="stHeader"] {
-    background: #0b0c10;
-}
-
-.block-container {
-    padding-top: 4rem !important;
-    padding-bottom: 2rem !important;
-    max-width: 1800px;
-}
-
-h1, h2, h3 {
-    color: white !important;
-}
-
-[data-testid="stMetric"] {
-    background: #181922;
-    border: 1px solid #30313b;
-    border-radius: 14px;
-    padding: 20px;
-}
-
-[data-testid="stMetricValue"] {
-    color: white;
-}
-
-[data-testid="stMetricLabel"] {
-    color: #a1a1aa;
-}
-
-.stButton > button,
-.stDownloadButton > button {
-    width: 100%;
-    background: #23242e;
-    color: white;
-    border: 1px solid #353643;
-    border-radius: 9px;
-    min-height: 40px;
-}
-
-.stButton > button:hover {
-    background: #4f46e5;
-    color: white;
-    border-color: #818cf8;
-}
-
-.stButton > button[kind="primary"],
-.stFormSubmitButton > button[kind="primary"] {
-    background: #4f46e5;
-    color: white;
-    font-weight: bold;
-    border: none;
-}
-
-.stButton > button:disabled {
-    opacity: 0.4;
-}
-
-.logo-title {
-    font-size: 36px;
-    font-weight: 900;
-    letter-spacing: 3px;
-    color: white;
-}
-
-.logo-subtitle {
-    font-size: 12px;
-    color: #818cf8;
-    letter-spacing: 2px;
-}
-
-.product-image {
-    height: 125px;
-    background: linear-gradient(
-        135deg, #303144, #181922
-    );
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-}
-
-.product-emoji {
-    font-size: 58px;
-}
-
-.product-name {
-    font-size: 15px;
-    font-weight: bold;
-    min-height: 44px;
-    color: white;
-}
-
-.product-brand {
-    font-size: 12px;
-    color: #a1a1aa;
-}
-
-.product-price {
-    font-size: 21px;
-    font-weight: bold;
-    color: white;
-}
-
-.total-box {
-    background: #181922;
-    padding: 20px;
-    border: 1px solid #353643;
-    border-radius: 12px;
-}
-
-.total-price {
-    color: #4ade80;
-    font-size: 32px;
-    font-weight: 900;
-}
-
-.finance-card {
-    background: #181922;
-    padding: 20px;
-    border: 1px solid #353643;
-    border-radius: 14px;
-    min-height: 115px;
-}
-
-.finance-label {
-    color: #a1a1aa;
-    font-size: 14px;
-}
-
-.finance-value {
-    font-size: 27px;
-    font-weight: 900;
-    margin-top: 12px;
-}
-
-[data-testid="stImage"] img {
-    height: 125px !important;
-    width: 100% !important;
-    object-fit: contain;
-    border-radius: 12px;
-    background: #181922;
-}
-
-hr {
-    border-color: #30313b;
-}
-
-#MainMenu {
-    visibility: hidden;
-}
-
-footer {
-    visibility: hidden;
-}
-
-</style>
-""", unsafe_allow_html=True)
 
 
 # ==========================================
@@ -979,45 +816,32 @@ brands = sorted(
 # PRODUCT IMAGE
 # ==========================================
 
-def show_image(product):
+DEFAULT_PRODUCT_NAMES = {row[0] for row in default_products}
 
+def resolve_product_image(product):
+    """Private uploads first; shared catalog photos second."""
     image_name = product["image"]
-
-    if image_name:
-
+    if isinstance(image_name, str) and image_name:
         path = IMAGE_DIR / Path(image_name).name
+        if path.is_file():
+            return path
 
-        if path.exists():
-
-            st.image(
-                str(path),
-                use_container_width=True
-            )
-
-            return
-
-    filename = product["name"].lower().replace(
-        " ", "_"
-    )
-
+    filename = product["name"].lower().replace(" ", "_")
     if Path(filename).name == filename:
+        directories = (IMAGE_DIR, DEFAULT_IMAGE_DIR) if product["name"] in DEFAULT_PRODUCT_NAMES else (IMAGE_DIR,)
+        for directory in dict.fromkeys(directories):
+            for extension in (".jpg", ".jpeg", ".png", ".webp"):
+                path = directory / (filename + extension)
+                if path.is_file():
+                    return path
+    return None
 
-        for extension in [
-            ".jpg", ".jpeg", ".png", ".webp"
-        ]:
 
-            path = IMAGE_DIR / (
-                filename + extension
-            )
-
-            if path.exists():
-
-                st.image(
-                    str(path),
-                    use_container_width=True
-                )
-
-                return
+def show_image(product):
+    path = resolve_product_image(product)
+    if path is not None:
+        st.image(str(path), use_container_width=True)
+        return
 
     html(f"""
         <div class="product-image">
@@ -1035,17 +859,17 @@ def show_stock(stock):
 
     if stock == 0:
 
-        color = "#f87171"
+        color = "#b91c1c"
         message = "Out of Stock"
 
     elif stock <= 5:
 
-        color = "#fbbf24"
+        color = "#a16207"
         message = f"Low Stock: {stock}"
 
     else:
 
-        color = "#4ade80"
+        color = "#15803d"
         message = f"In Stock: {stock}"
 
     html(f"""
@@ -1230,71 +1054,37 @@ def create_pdf(bill):
 # MAIN HEADER
 # ==========================================
 
-a, b = st.columns([4, 1])
-
-with a:
-
-    html("""
-        <div class="logo-title">
-            🛍️ RETAILNEX
-        </div>
-        <div class="logo-subtitle">
-            SMART BILLING • INVENTORY • PROFIT MANAGEMENT
-        </div>
-    """)
-
-with b:
-
-    st.caption(current_time())
-    st.write(f"👤 {role} | {username}")
-    st.button("Logout", on_click=logout)
-    if role == "Guest":
-        st.caption("Isolated demo data")
-
-st.divider()
-
-
-# ==========================================
-# NAVIGATION
-# ==========================================
-
 navigation = [
 
-    ("🛒 Checkout", "Checkout"),
-    ("📊 Dashboard", "Dashboard"),
-    ("📦 Inventory", "Inventory"),
-    ("💰 Profit & Loss", "Profit & Loss"),
-    ("🧾 Transactions", "Transactions"),
-    ("📋 Products", "Products")
+    ("Point of Sale", "Checkout"),
+    ("Dashboard", "Dashboard"),
+    ("Inventory", "Inventory"),
+    ("Profit & Loss", "Profit & Loss"),
+    ("Transactions", "Transactions"),
+    ("Products", "Products")
 ]
 
 if role == "Staff":
     navigation = [entry for entry in navigation if entry[1] in ("Checkout", "Transactions", "Products")]
 elif role == "Admin":
-    navigation.append(("👥 Employees", "Employees"))
+    navigation.append(("Employees", "Employees"))
 if st.session_state.rn_page not in [page for _, page in navigation]:
     st.session_state.rn_page = "Checkout"
 
-columns = st.columns(len(navigation))
+with st.sidebar:
+    st.markdown('<div class="sidebar-brand"><span>R</span> RetailNex</div>', unsafe_allow_html=True)
+    st.caption("RETAIL MANAGEMENT")
+    st.divider()
+    for label, page in navigation:
+        st.button(label, key=f"nav_{page}", on_click=change_page,
+                  args=(page,), type="primary" if st.session_state.rn_page == page else "secondary")
+    st.divider()
+    st.write(f"{role} | {username}")
+    if role == "Guest":
+        st.caption("Isolated demo data")
+    st.button("Logout", on_click=logout)
 
-for column, (label, page) in zip(
-    columns, navigation
-):
-
-    with column:
-
-        st.button(
-            label,
-            key=f"nav_{page}",
-            on_click=change_page,
-            args=(page,),
-            type=(
-                "primary"
-                if st.session_state.rn_page == page
-                else "secondary"
-            )
-        )
-
+st.caption(f"Main Store  /  {st.session_state.rn_page}     ·     {current_time()}")
 st.divider()
 
 if st.session_state.rn_message:
@@ -1322,7 +1112,8 @@ if st.session_state.rn_page == "Checkout":
 
     with left:
 
-        st.subheader("Product Catalogue")
+        st.subheader("Order Products")
+        st.caption("Select products to create a new sale")
 
         search = st.text_input(
             "Search Products",
@@ -1393,13 +1184,13 @@ if st.session_state.rn_page == "Checkout":
 
                 st.info("No products found.")
 
-            for start in range(0, len(records), 4):
+            for start in range(0, len(records), 3):
 
-                cols = st.columns(4)
+                cols = st.columns(3)
 
                 for col, product in zip(
                     cols,
-                    records[start:start + 4]
+                    records[start:start + 3]
                 ):
 
                     pid = int(product["id"])
@@ -1521,7 +1312,14 @@ if st.session_state.rn_page == "Checkout":
 
                         product = products[pid]
 
-                        a, b = st.columns([4, 1])
+                        thumb, a, b = st.columns([1, 3, 1])
+
+                        with thumb:
+                            path = resolve_product_image(product)
+                            if path is not None:
+                                st.image(str(path), width=48)
+                            else:
+                                st.write(product["emoji"] or "📦")
 
                         with a:
 
@@ -2056,7 +1854,7 @@ if st.session_state.rn_page == "Dashboard":
         finance_card(
             "Sales Revenue (Excl. GST)",
             money(finance["revenue"]),
-            "#818cf8"
+            "#2563eb"
         )
 
     with b:
@@ -2064,7 +1862,7 @@ if st.session_state.rn_page == "Dashboard":
         finance_card(
             "Cost of Goods Sold",
             money(finance["cost"]),
-            "#fbbf24"
+            "#a16207"
         )
 
     with c:
@@ -2072,7 +1870,7 @@ if st.session_state.rn_page == "Dashboard":
         finance_card(
             "Profit on Profitable Items",
             money(finance["profit"]),
-            "#4ade80"
+            "#15803d"
         )
 
     with d:
@@ -2080,7 +1878,7 @@ if st.session_state.rn_page == "Dashboard":
         finance_card(
             "Loss on Loss-making Items",
             money(finance["loss"]),
-            "#f87171"
+            "#b91c1c"
         )
 
     a, b = st.columns(2)
@@ -2094,9 +1892,9 @@ if st.session_state.rn_page == "Dashboard":
 
             money(abs(finance["net"])),
 
-            "#4ade80"
+            "#15803d"
             if finance["net"] >= 0
-            else "#f87171"
+            else "#b91c1c"
         )
 
     with b:
@@ -2106,9 +1904,9 @@ if st.session_state.rn_page == "Dashboard":
 
             f"{finance['margin']:.2f}%",
 
-            "#4ade80"
+            "#15803d"
             if finance["margin"] >= 0
-            else "#f87171"
+            else "#b91c1c"
         )
 
     if finance["unknown"]:
@@ -2147,7 +1945,7 @@ if st.session_state.rn_page == "Dashboard":
 
         st.bar_chart(
             chart.set_index("Type"),
-            color="#818cf8"
+            color="#2563eb"
         )
 
     with b:
@@ -2169,7 +1967,7 @@ if st.session_state.rn_page == "Dashboard":
 
             st.bar_chart(
                 top_products.set_index("name")["sold"],
-                color="#4ade80"
+                color="#15803d"
             )
 
     st.divider()
@@ -2188,7 +1986,7 @@ if st.session_state.rn_page == "Dashboard":
             category_stock,
             x="category",
             y="stock",
-            color="#818cf8"
+            color="#2563eb"
         )
 
     with b:
@@ -2204,7 +2002,7 @@ if st.session_state.rn_page == "Dashboard":
             st.line_chart(
                 bills.sort_values("ID")
                 .set_index("ID")["Total Amount"],
-                color="#4ade80"
+                color="#15803d"
             )
 
     st.subheader("Recent Transactions")
@@ -2837,7 +2635,7 @@ elif st.session_state.rn_page == "Profit & Loss":
         finance_card(
             "Total Sales Revenue",
             money(finance["revenue"]),
-            "#818cf8"
+            "#2563eb"
         )
 
     with b:
@@ -2845,7 +2643,7 @@ elif st.session_state.rn_page == "Profit & Loss":
         finance_card(
             "Total Purchase Cost of Sold Goods",
             money(finance["cost"]),
-            "#fbbf24"
+            "#a16207"
         )
 
     with c:
@@ -2853,9 +2651,9 @@ elif st.session_state.rn_page == "Profit & Loss":
         finance_card(
             "Gross Profit / Loss",
             money(finance["net"]),
-            "#4ade80"
+            "#15803d"
             if finance["net"] >= 0
-            else "#f87171"
+            else "#b91c1c"
         )
 
     a, b, c = st.columns(3)
@@ -2865,7 +2663,7 @@ elif st.session_state.rn_page == "Profit & Loss":
         finance_card(
             "Profitable Items",
             money(finance["profit"]),
-            "#4ade80"
+            "#15803d"
         )
 
     with b:
@@ -2873,7 +2671,7 @@ elif st.session_state.rn_page == "Profit & Loss":
         finance_card(
             "Loss-making Items",
             money(finance["loss"]),
-            "#f87171"
+            "#b91c1c"
         )
 
     with c:
@@ -2881,9 +2679,9 @@ elif st.session_state.rn_page == "Profit & Loss":
         finance_card(
             "Profit Margin",
             f"{finance['margin']:.2f}%",
-            "#4ade80"
+            "#15803d"
             if finance["margin"] >= 0
-            else "#f87171"
+            else "#b91c1c"
         )
 
     if finance["unknown"]:
@@ -3209,7 +3007,7 @@ st.divider()
 
 html("""
     <div style="text-align:center;
-                color:#818cf8;
+                color:#2563eb;
                 font-size:13px;
                 padding:15px;">
 
